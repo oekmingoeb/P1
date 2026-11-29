@@ -47,7 +47,7 @@ y = diabetes["Diabetes_012"]
 
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.15, random_state=42, stratify=y)
 
-# Remove class 1 from the training set and convert class 2 to 1
+              #Skriver alle rækker der ikke er et 1 
 X_train, y_train = X_train[y_train != 1], (y_train[y_train != 1] == 2).astype(int)
 X_test, y_test = X_test[y_test != 1], (y_test[y_test != 1] == 2).astype(int)
 
@@ -175,15 +175,17 @@ if RUN_TEST:
     dummy_predictions = DummyClassifier(strategy="most_frequent").fit(X_train_p, y_train).predict(X_test_p)
 
     # Precision, recall, F1 og F2 for hver klasse (tabel 5.5 og 5.6).
+    # sklearn regner altid for klassen, der hedder 1. Diabetes hedder 1, så det første par i listen er for diabetes.
+    # For de raske bytter vi 0 og 1 (1 - 0 = 1 og 1 - 1 = 0), så de raske hedder 1, og sklearn regner for dem.
     # Dummyen siger aldrig diabetes, så dens precision for diabetes er 0/0; zero_division=0 skriver den som 0.
     for name, predictions in [("Logistic Regression", test_predictions), ("Dummy", dummy_predictions)]:
-        for class_value, class_name in [(1, "Diabetes"), (0, "No diabetes")]:
+        for class_name, y_true, y_pred in [("Diabetes", y_test, predictions), ("No diabetes", 1 - y_test, 1 - predictions)]:
             print(
                 f"{name} test, {class_name}:",
-                f"precision {precision_score(y_test, predictions, pos_label=class_value, zero_division=0):.3f}",
-                f"recall {recall_score(y_test, predictions, pos_label=class_value):.3f}",
-                f"F1 {f1_score(y_test, predictions, pos_label=class_value):.3f}",
-                f"F2 {fbeta_score(y_test, predictions, beta=2, pos_label=class_value):.3f}",
+                f"precision {precision_score(y_true, y_pred, zero_division=0):.3f}",
+                f"recall {recall_score(y_true, y_pred):.3f}",
+                f"F1 {f1_score(y_true, y_pred):.3f}",
+                f"F2 {fbeta_score(y_true, y_pred, beta=2):.3f}",
             )
 
     # Logistisk regression: confusion matrix ved den tunede tærskel (figur 5.1), ROC-kurve (figur 5.2) og PR-kurve
