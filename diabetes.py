@@ -1,3 +1,5 @@
+# diabetes.py: søger hyperparametre og tærskler for kNN, logistisk regression og random forest med F2 for diabetes
+# (afsnit 5.1-5.2) og tester den endelige model (afsnit 5.3). Dummyen ligger i dummy.py, feature selection i forward.py.
 import time
 
 import matplotlib.pyplot as plt
@@ -24,8 +26,8 @@ from sklearn.model_selection import (
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import RobustScaler
 
-RUN_SEARCH = False  # True: søg hyperparametre og tærskler forfra (ca. 22 min). False: brug det, søgningen fandt 24. nov. 2026
-RUN_TEST = True  # Sæt til True allersidst, én gang: viser testtal og grafer
+RUN_SEARCH = False  # True: søg hyperparametre og tærskler forfra (ca. 28 min). False: brug det, søgningen fandt 24. nov. 2026
+RUN_TEST = True  # True: vis testtal og grafer. Testen er kørt 24. nov. 2026 og må ikke bruges til at vælge noget
 
 
 diabetes = pd.read_csv("diabetes_dataset.csv")
@@ -33,6 +35,7 @@ diabetes = pd.read_csv("diabetes_dataset.csv")
 X = diabetes.drop(columns=["Diabetes_012"])
 y = diabetes["Diabetes_012"]
 
+# 15 % til test. stratify=y giver samme andel af hver klasse i træning og test
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.15, random_state=42, stratify=y)
 
 # Fjern prædiabetes (1) fra træning og test
@@ -43,23 +46,24 @@ X_test, y_test = X_test[y_test != 1], y_test[y_test != 1]
 y_train, y_test = y_train.replace(2, 1), y_test.replace(2, 1)
 
 
+# Robust skalering af de 7 kolonner, der ikke er 0/1 (afsnit 4.3.4)
 scaler = RobustScaler()
-
 
 cols_to_scale = ['BMI', 'GenHlth', 'MentHlth', 'PhysHlth', 'Age', 'Education', 'Income']
 
-# Kopier data, så X_train og X_test ikke ændres. Tag så log af BMI, så den lange hale
-# mod høje værdier bliver kortere (afsnit 4.3.4). log1p betyder log(1 + BMI)
+# Kopier, så X_train og X_test ikke ændres. Log af BMI gør den lange hale mod høje værdier kortere.
+# log1p betyder log(1 + BMI)
 X_train_scaled, X_test_scaled = X_train.copy(), X_test.copy()
 X_train_scaled["BMI"] = np.log1p(X_train_scaled["BMI"])
 X_test_scaled["BMI"] = np.log1p(X_test_scaled["BMI"])
 
-# Tilpas scaleren på træningsdata og transformer dem
+# Scaleren lærer median og IQR af træningsdata alene og bruger dem på begge, så testdata ikke påvirker træningen
 X_train_scaled[cols_to_scale] = scaler.fit_transform(X_train_scaled[cols_to_scale])
 X_test_scaled[cols_to_scale] = scaler.transform(X_test_scaled[cols_to_scale])
 
+# 3 folds med samme andel diabetes i hver (afsnit 4.5.1)
 validation = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
-f2_diabetes = make_scorer(fbeta_score, beta=2)  # F2 for diabetes: recall vægter dobbelt så meget som precision
+f2_diabetes = make_scorer(fbeta_score, beta=2)  # F2 for diabetes: en overset diabetiker tæller 4 gange så meget som en falsk alarm
 
 # De tre modeller, før søgningen har valgt deres hyperparametre
 untrained_models = {
@@ -68,7 +72,7 @@ untrained_models = {
     "rf": RandomForestClassifier(class_weight="balanced", n_jobs=1, random_state=42),
 }
 
-# De værdier, søgningen må vælge imellem (samme som jeres tidligere RandomizedSearchCV, kodeliste 4.2).
+# De værdier, søgningen må vælge imellem (de samme som i vores første RandomizedSearchCV).
 # "estimator__" foran navnet betyder: parameteren hører til modellen inde i TunedThresholdClassifierCV.
 parameter_options = {
     "knn": {
@@ -93,7 +97,7 @@ if RUN_SEARCH:
 
     # For hver model: prøv 8 tilfældige kombinationer af hyperparametre.
     # Hver kombination får sin egen bedste tærskel, og kombinationerne sammenlignes på F2 for diabetes ved den tærskel.
-    # Hyperparametre og tærskel findes altså i samme søgning. Tager ca. 22 min.
+    # Hyperparametre og tærskel findes altså i samme søgning.
     for model_name in untrained_models:
         model_with_threshold = TunedThresholdClassifierCV(untrained_models[model_name], cv=validation, scoring=f2_diabetes)
         search = RandomizedSearchCV(
@@ -101,7 +105,7 @@ if RUN_SEARCH:
             parameter_options[model_name],
             n_iter=8,
             scoring=f2_diabetes,
-            cv=validation,    #Kører 8 iterationer over 3 folds pr. model
+            cv=validation,  # hver af de 8 kombinationer prøves på de 3 folds
             n_jobs=-1,
             random_state=42,
         )
@@ -138,9 +142,8 @@ if RUN_TEST:
     test_probabilities = trained_models["logreg"].predict_proba(X_test_scaled)[:, 1]
     test_predictions = (test_probabilities >= thresholds["logreg"]).astype(int)
 
-    # Precision, recall, F1 og F2 for hver klasse (tabel 5.5). Dummyen som baseline ligger i dummy.py.
-    # sklearn regner altid for klassen, der hedder 1. Diabetes hedder 1, så det første par i listen er for diabetes.
-    # For de raske bytter vi 0 og 1 (1 - 0 = 1 og 1 - 1 = 0), så de raske hedder 1, og sklearn regner for dem.
+    # Precision, recall, F1 og F2 for hver klasse (tabel 5.5). sklearn regner for klassen, der hedder 1,
+    # så det første par er diabetes. For de raske bytter vi 0 og 1 med 1 - y, så de raske hedder 1.
     for class_name, y_true, y_pred in [("Diabetes", y_test, test_predictions), ("No diabetes", 1 - y_test, 1 - test_predictions)]:
         print(
             f"Logistic Regression test, {class_name}:",

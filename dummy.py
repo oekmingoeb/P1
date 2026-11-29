@@ -11,6 +11,7 @@ diabetes = pd.read_csv("diabetes_dataset.csv")
 X = diabetes.drop(columns=["Diabetes_012"])
 y = diabetes["Diabetes_012"]
 
+# Samme split som i diabetes.py, så testsættet er det samme
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.15, random_state=42, stratify=y)
 
 # Fjern prædiabetes (1) fra træning og test
@@ -20,6 +21,7 @@ X_test, y_test = X_test[y_test != 1], y_test[y_test != 1]
 # Diabetes (2) hedder nu 1, fordi sklearn regner for klassen, der hedder 1
 y_train, y_test = y_train.replace(2, 1), y_test.replace(2, 1)
 
+# Dummyen lærer kun, hvilken klasse der er hyppigst i træningsdata, og gætter den for alle
 dummy = DummyClassifier(strategy="most_frequent")
 dummy.fit(X_train, y_train)
 dummy_predictions = dummy.predict(X_test)

@@ -22,7 +22,7 @@ X = diabetes.drop(columns=["Diabetes_012"])
 y = diabetes["Diabetes_012"]
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.15, random_state=42, stratify=y)
 
-# Fjern prædiabetes (1)
+# Fjern prædiabetes (1) fra træning. Testdata bruges ikke her
 X_train, y_train = X_train[y_train != 1], y_train[y_train != 1]
 
 # Diabetes (2) hedder nu 1, fordi sklearn regner for klassen, der hedder 1
@@ -43,7 +43,7 @@ f2_diabetes = make_scorer(fbeta_score, beta=2)
 forest = RandomForestClassifier(n_estimators=150, min_samples_leaf=20, max_depth=15, class_weight="balanced", n_jobs=-1, random_state=42)
 rf_threshold = 0.44686716777297847  # rf's "Threshold" fra søgningen i diabetes.py
 
-start = time.perf_counter()
+start = time.perf_counter()  # til tiden nederst
 
 # Vælg de 5 features, der sammen giver højest F2 for diabetes, én feature ad gangen
 selector = SequentialFeatureSelector(
@@ -55,6 +55,7 @@ selector = SequentialFeatureSelector(
 )
 selector.fit(X_train_scaled, y_train)
 five_features = X_train_scaled.columns[selector.get_support()]
+
 print("Valgte features:", list(five_features))
 
 # Sammenlign 5 og 21 features. Hver får sin egen bedste tærskel, så sammenligningen er fair.
