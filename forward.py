@@ -45,7 +45,10 @@ rf_threshold = 0.44686716777297847  # rf's "Threshold" fra søgningen i diabetes
 
 start = time.perf_counter()  # til tiden nederst
 
-# Vælg de 5 features, der sammen giver højest F2 for diabetes, én feature ad gangen
+# Forward selection, én feature ad gangen:
+#   runde 1: prøv hver af de 21 features alene, og behold den, der giver højest F2 på de 3 folds
+#   runde 2: prøv hver af de 20 andre sammen med den første, og behold den bedste
+#   og sådan videre, til der er 5. Skoven bruger hele vejen sin faste tærskel fra diabetes.py
 selector = SequentialFeatureSelector(
     FixedThresholdClassifier(forest, threshold=rf_threshold),
     n_features_to_select=5,
@@ -53,15 +56,30 @@ selector = SequentialFeatureSelector(
     scoring=f2_diabetes,
     cv=validation,
 )
-selector.fit(X_train_scaled, y_train)
+selector.fit(X_train_scaled, y_train)  # her sker udvælgelsen; det er den, der tager det meste af tiden
+
+# get_support() giver True for de 5 valgte og False for de andre 16. Vi tager navnene på dem med True.
+# Navnene kommer i datasættets rækkefølge, ikke i den rækkefølge, de blev valgt
 five_features = X_train_scaled.columns[selector.get_support()]
 
 print("Valgte features:", list(five_features))
 
-# Sammenlign 5 og 21 features. Hver får sin egen bedste tærskel, så sammenligningen er fair.
+# Test: er 5 features lige så gode som alle 21? Løkken kører to gange: først de 5, så alle 21
 for name, columns in [("5 features", five_features), ("21 features", X_train_scaled.columns)]:
+    # Skoven finder sin egen tærskel igen, fordi færre features giver andre sandsynligheder (afsnit 4.5.4)
     forest_with_own_threshold = TunedThresholdClassifierCV(forest, cv=validation, scoring=f2_diabetes)
-    scores = cross_val_score(forest_with_own_threshold, X_train_scaled[columns], y_train, cv=validation, scoring=f2_diabetes)
-    print(f"{name}: CV F2 (diabetes) = {scores.mean():.3f}")
 
+    # Træn og mål F2 på de 3 folds med kun disse kolonner, og tag gennemsnittet af de 3 F2-tal
+    mean_f2 = cross_val_score(
+        forest_with_own_threshold,
+        X_train_scaled[columns],
+        y_train,
+        cv=validation,
+        scoring=f2_diabetes,
+    ).mean()
+
+    # Tallet i rapporten (0.599 for 5 features, 0.611 for 21)
+    print(f"{name}: CV F2 (diabetes) = {mean_f2:.3f}")
+
+# Samlet tid i minutter
 print(f"Færdig på {(time.perf_counter() - start) / 60:.1f} min")
