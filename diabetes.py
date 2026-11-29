@@ -47,21 +47,26 @@ y = diabetes["Diabetes_012"]
 
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.15, random_state=42, stratify=y)
 
-              #Skriver alle rækker der ikke er et 1 
-X_train, y_train = X_train[y_train != 1], (y_train[y_train != 1] == 2).astype(int)
-X_test, y_test = X_test[y_test != 1], (y_test[y_test != 1] == 2).astype(int)
+# Fjern prædiabetes (1) fra træning og test
+X_train, y_train = X_train[y_train != 1], y_train[y_train != 1]
+X_test, y_test = X_test[y_test != 1], y_test[y_test != 1]
+
+# Diabetes (2) hedder nu 1, fordi sklearn regner for klassen, der hedder 1
+y_train, y_test = y_train.replace(2, 1), y_test.replace(2, 1)
 
 
 scaler = RobustScaler()
 
 
-# Tilpas scaleren på træningsdata og transformer dem
 cols_to_scale = ['BMI', 'GenHlth', 'MentHlth', 'PhysHlth', 'Age', 'Education', 'Income']
 
+# Kopier data, så X_train og X_test ikke ændres. Tag så log af BMI, så den lange hale
+# mod høje værdier bliver kortere (afsnit 4.3.4). log1p betyder log(1 + BMI)
 X_train_p, X_test_p = X_train.copy(), X_test.copy()
 X_train_p["BMI"] = np.log1p(X_train_p["BMI"])
 X_test_p["BMI"] = np.log1p(X_test_p["BMI"])
 
+# Tilpas scaleren på træningsdata og transformer dem
 X_train_p[cols_to_scale] = scaler.fit_transform(X_train_p[cols_to_scale])
 X_test_p[cols_to_scale] = scaler.transform(X_test_p[cols_to_scale])
 
