@@ -3,7 +3,6 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
@@ -139,35 +138,21 @@ if RUN_TEST:
     test_probabilities = trained_models["logreg"].predict_proba(X_test_scaled)[:, 1]
     test_predictions = (test_probabilities >= thresholds["logreg"]).astype(int)
 
-    # Baseline: en dummy, der altid gætter den hyppigste klasse, altså no diabetes (afsnit 5.4)
-    dummy = DummyClassifier(strategy="most_frequent")
-    dummy.fit(X_train_scaled, y_train)
-    dummy_predictions = dummy.predict(X_test_scaled)
-
-    # Precision, recall, F1 og F2 for hver klasse (tabel 5.5 og 5.6).
+    # Precision, recall, F1 og F2 for hver klasse (tabel 5.5). Dummyen som baseline ligger i dummy.py.
     # sklearn regner altid for klassen, der hedder 1. Diabetes hedder 1, så det første par i listen er for diabetes.
     # For de raske bytter vi 0 og 1 (1 - 0 = 1 og 1 - 1 = 0), så de raske hedder 1, og sklearn regner for dem.
-    # Dummyen siger aldrig diabetes, så dens precision for diabetes er 0/0; zero_division=0 skriver den som 0.
-    for name, predictions in [("Logistic Regression", test_predictions), ("Dummy", dummy_predictions)]:
-        for class_name, y_true, y_pred in [("Diabetes", y_test, predictions), ("No diabetes", 1 - y_test, 1 - predictions)]:
-            print(
-                f"{name} test, {class_name}:",
-                f"precision {precision_score(y_true, y_pred, zero_division=0):.3f}",
-                f"recall {recall_score(y_true, y_pred):.3f}",
-                f"F1 {f1_score(y_true, y_pred):.3f}",
-                f"F2 {fbeta_score(y_true, y_pred, beta=2):.3f}",
-            )
+    for class_name, y_true, y_pred in [("Diabetes", y_test, test_predictions), ("No diabetes", 1 - y_test, 1 - test_predictions)]:
+        print(
+            f"Logistic Regression test, {class_name}:",
+            f"precision {precision_score(y_true, y_pred):.3f}",
+            f"recall {recall_score(y_true, y_pred):.3f}",
+            f"F1 {f1_score(y_true, y_pred):.3f}",
+            f"F2 {fbeta_score(y_true, y_pred, beta=2):.3f}",
+        )
 
-    labels = ["No diabetes", "Diabetes"]
-
-    # Logistisk regression: confusion matrix ved den tunede tærskel (figur 5.1) og ROC-kurve (figur 5.2)
+    # Confusion matrix ved den tunede tærskel (figur 5.1) og ROC-kurve (figur 5.2)
     fig, axes = plt.subplots(1, 2, figsize=(11, 5))
-    ConfusionMatrixDisplay.from_predictions(y_test, test_predictions, display_labels=labels, cmap="Blues", ax=axes[0])
+    ConfusionMatrixDisplay.from_predictions(y_test, test_predictions, display_labels=["No diabetes", "Diabetes"], cmap="Blues", ax=axes[0])
     RocCurveDisplay.from_predictions(y_test, test_probabilities, name="Logistic Regression", plot_chance_level=True, ax=axes[1])
     fig.suptitle("Logistic Regression, test data")
-
-    # Dummy: confusion matrix (figur 5.3)
-    ConfusionMatrixDisplay.from_predictions(y_test, dummy_predictions, display_labels=labels, cmap="Blues")
-    plt.title("Dummy classifier, test data")
-    plt.tight_layout()
     plt.show()
