@@ -102,70 +102,42 @@ parameter_options = {
 if RUN_SEARCH:
     model = {}
     model_thresholds = {}
-    model_crossval_predictions = {}
 
     # For hver model: prøv 8 tilfældige kombinationer af hyperparametre.
     # Hver kombination får sin egen bedste tærskel, og kombinationerne sammenlignes på F2 for diabetes ved den tærskel.
     # Hyperparametre og tærskel findes altså i samme søgning. Tager ca. 22 min.
     for model_name in models:
-
         model_with_threshold = TunedThresholdClassifierCV(models[model_name], cv=validation, scoring=f2_diabetes)
         search = RandomizedSearchCV(
             model_with_threshold,
             parameter_options[model_name],
             n_iter=8,
             scoring=f2_diabetes,
-            cv=validation,
+            cv=validation,    #Kører 8 iterationer over 3 folds pr. model 
             n_jobs=-1,
             random_state=42,
         )
+
         start = time.perf_counter()
         search.fit(X_train_p, y_train)
         seconds = time.perf_counter() - start  # hele søgningens tid (tabel 5.1-5.3)
-        best = search.best_estimator_  # den bedste kombination, trænet på alle træningsdata
 
-        print(f"{model_name}: {search.best_params_}  CV F2 (diabetes) = {search.best_score_:.3f}  time {seconds:.0f} s")
+        best = search.best_estimator_  # den bedste kombination, trænet på alle træningsdata
         model[model_name] = best.estimator_
         model_thresholds[model_name] = best.best_threshold_
-        model_crossval_predictions[model_name] = cross_val_predict(best, X_train_p, y_train, cv=validation, n_jobs=-1)
 
-    knn_crossval = model_crossval_predictions["knn"]
-    logreg_crossval = model_crossval_predictions["logreg"]
-    rf_crossval = model_crossval_predictions["rf"]
+        # Krydsvaliderede forudsigelser fra den bedste kombination (tabel 5.4)
+        crossval = cross_val_predict(best, X_train_p, y_train, cv=validation, n_jobs=-1)
 
-    # Precision, recall, F1 og F2 er alle for diabetes-klassen (tabel 5.4)
-    P_knn = precision_score(y_train, knn_crossval)
-    F1_knn = f1_score(y_train, knn_crossval)
-    F2_knn = fbeta_score(y_train, knn_crossval, beta=2)
-    R_knn = recall_score(y_train, knn_crossval)
-
-    print("KNN Threshold:", model_thresholds["knn"])
-    print("KNN Precision (diabetes):", P_knn)
-    print("KNN Recall (diabetes):", R_knn)
-    print("KNN F1 Score (diabetes):", F1_knn)
-    print("KNN F2 Score (diabetes):", F2_knn)
-
-    P_logreg = precision_score(y_train, logreg_crossval)
-    F1_logreg = f1_score(y_train, logreg_crossval)
-    F2_logreg = fbeta_score(y_train, logreg_crossval, beta=2)
-    R_logreg = recall_score(y_train, logreg_crossval)
-
-    print("Logistic Regression Threshold:", model_thresholds["logreg"])
-    print("Logistic Regression Precision (diabetes):", P_logreg)
-    print("Logistic Regression Recall (diabetes):", R_logreg)
-    print("Logistic Regression F1 Score (diabetes):", F1_logreg)
-    print("Logistic Regression F2 Score (diabetes):", F2_logreg)
-
-    P_rf = precision_score(y_train, rf_crossval)
-    F1_rf = f1_score(y_train, rf_crossval)
-    F2_rf = fbeta_score(y_train, rf_crossval, beta=2)
-    R_rf = recall_score(y_train, rf_crossval)
-
-    print("Random Forest Threshold:", model_thresholds["rf"])
-    print("Random Forest Precision (diabetes):", P_rf)
-    print("Random Forest Recall (diabetes):", R_rf)
-    print("Random Forest F1 Score (diabetes):", F1_rf)
-    print("Random Forest F2 Score (diabetes):", F2_rf)
+        print(f"\n{model_name}: {search.best_params_}")
+        print(f"CV F2 (diabetes) = {search.best_score_:.3f}, time {seconds:.0f} s")  # tabel 5.1-5.3
+        print("Threshold:", best.best_threshold_)  # alle decimaler, så den kan skrives ind i else-grenen nedenfor
+        print(
+            f"Diabetes: precision {precision_score(y_train, crossval):.3f}",  # tabel 5.4
+            f"recall {recall_score(y_train, crossval):.3f}",
+            f"F1 {f1_score(y_train, crossval):.3f}",
+            f"F2 {fbeta_score(y_train, crossval, beta=2):.3f}",
+        )
 else:
     # Værdierne, søgningen ovenfor fandt 24. nov. 2026, for den endelige model (logistisk regression)
     model = {"logreg": LogisticRegression(C=100, class_weight="balanced", max_iter=1000).fit(X_train_p, y_train)}
