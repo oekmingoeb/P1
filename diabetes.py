@@ -1,180 +1,161 @@
-import pandas as pd
+# diabetes.py: søger hyperparametre og tærskler for kNN, logistisk regression og random forest med F2 for diabetes
+# (afsnit 5.1-5.2) og tester den endelige model (afsnit 5.3). Dummyen ligger i dummy.py, feature selection i forward.py.
+import time
+
 import matplotlib.pyplot as plt
-from sklearn import metrics
+import numpy as np
+import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
-    accuracy_score,
-    auc,
-    classification_report,
-    confusion_matrix,
+    RocCurveDisplay,
     f1_score,
+    fbeta_score,
+    make_scorer,
     precision_score,
     recall_score,
-    roc_curve,
 )
 from sklearn.model_selection import (
+    RandomizedSearchCV,
     StratifiedKFold,
+    TunedThresholdClassifierCV,
     cross_val_predict,
     train_test_split,
-    cross_val_score,
-    KFold,
 )
-import numpy as np
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import RobustScaler
-from sklearn.metrics import fbeta_score
 
-
-def model_train_metrics(model_name):
-    crossval = model_crossval_predictions[model_name]
-
-
-    P = precision_score(y_train, crossval, average='macro')
-    F1 = f1_score(y_train, crossval, average='macro')
-    F2 = fbeta_score(y_train, crossval, beta=2, average='macro')
-    R = recall_score(y_train, crossval, average='macro')
-
-    print(f"{model_name} Precision:", P)
-    print(f"{model_name} Recall:", R)
-    print(f"{model_name} F1 Score:", F1)
-    print(f"{model_name} F2 Score:", F2)
-    print(
-        f"\n{model_name} cross-validated training metrics by class:\n",
-        classification_report(
-            y_train,
-            crossval,
-            target_names=["No diabetes", "Diabetes"],
-            zero_division=0,
-        ),
-    )
+RUN_SEARCH = False  # True: søg hyperparametre og tærskler forfra (ca. 28 min). False: brug det, søgningen fandt 24. nov. 2026
+RUN_TEST = True  # True: vis testtal og grafer. Testen er kørt 24. nov. 2026 og må ikke bruges til at vælge noget
 
 
 diabetes = pd.read_csv("diabetes_dataset.csv")
 
-num_features = diabetes.select_dtypes(include=[np.number]).columns
-
-
 X = diabetes.drop(columns=["Diabetes_012"])
-# Clean up code
 y = diabetes["Diabetes_012"]
 
+# 15 % til test. stratify=y giver samme andel af hver klasse i træning og test
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.15, random_state=42, stratify=y)
 
-# Remove class 1 from the training set and convert class 2 to 1
-X_train, y_train = X_train[y_train != 1], (y_train[y_train != 1] == 2).astype(int)
-X_test, y_test = X_test[y_test != 1], (y_test[y_test != 1] == 2).astype(int)
+# Fjern prædiabetes (1) fra træning og test
+X_train, y_train = X_train[y_train != 1], y_train[y_train != 1]
+X_test, y_test = X_test[y_test != 1], y_test[y_test != 1]
 
+# Diabetes (2) hedder nu 1, fordi sklearn regner for klassen, der hedder 1
+y_train, y_test = y_train.replace(2, 1), y_test.replace(2, 1)
+
+
+# Robust skalering af de 7 kolonner, der ikke er 0/1 (afsnit 4.3.4)
 scaler = RobustScaler()
 
-# Tilpas scaleren på træningsdata og transformer dem
 cols_to_scale = ['BMI', 'GenHlth', 'MentHlth', 'PhysHlth', 'Age', 'Education', 'Income']
 
-X_train_p, X_test_p = X_train.copy(), X_test.copy()
-X_train_p["BMI"] = np.log1p(X_train_p["BMI"])
-X_test_p["BMI"] = np.log1p(X_test_p["BMI"])
+# Kopier, så X_train og X_test ikke ændres. Log af BMI gør den lange hale mod høje værdier kortere.
+# log1p betyder log(1 + BMI)
+X_train_scaled, X_test_scaled = X_train.copy(), X_test.copy()
+X_train_scaled["BMI"] = np.log1p(X_train_scaled["BMI"])
+X_test_scaled["BMI"] = np.log1p(X_test_scaled["BMI"])
 
-X_train_p[cols_to_scale] = scaler.fit_transform(X_train_p[cols_to_scale])
-X_test_p[cols_to_scale] = scaler.transform(X_test_p[cols_to_scale])
+# Scaleren lærer median og IQR af træningsdata alene og bruger dem på begge, så testdata ikke påvirker træningen
+X_train_scaled[cols_to_scale] = scaler.fit_transform(X_train_scaled[cols_to_scale])
+X_test_scaled[cols_to_scale] = scaler.transform(X_test_scaled[cols_to_scale])
 
-model = {
-    "knn": KNeighborsClassifier(n_neighbors=7, weights='distance', p=1),
-    "logreg": LogisticRegression(class_weight='balanced', max_iter=1000, C=0.001),
-    "rf": RandomForestClassifier(n_estimators=250, min_samples_leaf=10, max_depth = 30, random_state=42)
+# 3 folds med samme andel diabetes i hver (afsnit 4.5.1)
+validation = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
+f2_diabetes = make_scorer(fbeta_score, beta=2)  # F2 for diabetes: en overset diabetiker tæller 4 gange så meget som en falsk alarm
+
+# De tre modeller, før søgningen har valgt deres hyperparametre
+untrained_models = {
+    "knn": KNeighborsClassifier(),
+    "logreg": LogisticRegression(max_iter=1000),
+    "rf": RandomForestClassifier(class_weight="balanced", n_jobs=1, random_state=42),
 }
 
-model["knn"].fit(X_train_p, y_train)
-model["logreg"].fit(X_train_p, y_train)
-model["rf"].fit(X_train_p, y_train)
+# De værdier, søgningen må vælge imellem (de samme som i vores første RandomizedSearchCV).
+# "estimator__" foran navnet betyder: parameteren hører til modellen inde i TunedThresholdClassifierCV.
+parameter_options = {
+    "knn": {
+        "estimator__n_neighbors": [3, 5, 7, 9, 11, 15, 19, 21],
+        "estimator__weights": ["uniform", "distance"],
+        "estimator__p": [1, 2],
+    },
+    "logreg": {
+        "estimator__C": [0.001, 0.01, 0.1, 1, 10, 100, 1000],
+        "estimator__class_weight": [None, "balanced"],
+    },
+    "rf": {
+        "estimator__n_estimators": [100, 150, 200, 250, 300],
+        "estimator__max_depth": [None, 15, 20, 30, 40, 50],
+        "estimator__min_samples_leaf": [10, 20, 30, 40, 50],
+    },
+}
 
-validation = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
-model_thresholds = {"logreg": 0.425, "knn": 0.01, "rf": 0.125}
-model_crossval_predictions = {}
+if RUN_SEARCH:
+    trained_models = {}
+    thresholds = {}
 
-# for model_name, classifier in model.items():
-#     probabilities = cross_val_predict(
-#         classifier,
-#         X_train_p,
-#         y_train,
-#         cv=validation,
-#         method="predict_proba",
-#     )[:, 1]
-#     model_crossval_predictions[model_name] = (
-#         probabilities >= model_thresholds[model_name]
-#     ).astype(int)
-#     print(f"{model_name} threshold: {model_thresholds[model_name]:.3f}")
+    # For hver model: prøv 8 tilfældige kombinationer af hyperparametre.
+    # Hver kombination får sin egen bedste tærskel, og kombinationerne sammenlignes på F2 for diabetes ved den tærskel.
+    # Hyperparametre og tærskel findes altså i samme søgning.
+    for model_name in untrained_models:
+        model_with_threshold = TunedThresholdClassifierCV(untrained_models[model_name], cv=validation, scoring=f2_diabetes)
+        search = RandomizedSearchCV(
+            model_with_threshold,
+            parameter_options[model_name],
+            n_iter=8,
+            scoring=f2_diabetes,
+            cv=validation,  # hver af de 8 kombinationer prøves på de 3 folds
+            n_jobs=-1,
+            random_state=42,
+        )
 
-for model_name, classifier in model.items():
-    probabilities = classifier.predict_proba(X_train_p)[:, 1]
-    model_crossval_predictions[model_name] = (
-        probabilities >= model_thresholds[model_name]
-    ).astype(int)
+        start = time.perf_counter()
+        search.fit(X_train_scaled, y_train)
+        seconds = time.perf_counter() - start  # hele søgningens tid (tabel 5.1-5.3)
 
+        best = search.best_estimator_  # den bedste kombination, trænet på alle træningsdata
+        trained_models[model_name] = best.estimator_
+        thresholds[model_name] = best.best_threshold_
 
-#model_train_metrics(model_name="knn")
-#model_train_metrics(model_name="logreg")
-#model_train_metrics(model_name="rf")
+        # Krydsvaliderede forudsigelser fra den bedste kombination (tabel 5.4)
+        crossval = cross_val_predict(best, X_train_scaled, y_train, cv=validation, n_jobs=-1)
 
-test_model = "logreg"
+        print(f"\n{model_name}: {search.best_params_}")
+        print(f"CV F2 (diabetes) = {search.best_score_:.3f}, time {seconds:.0f} s")  # tabel 5.1-5.3
+        print("Threshold:", best.best_threshold_)  # alle decimaler, så den kan skrives ind i else-grenen nedenfor
+        print(
+            f"Diabetes: precision {precision_score(y_train, crossval):.3f}",  # tabel 5.4
+            f"recall {recall_score(y_train, crossval):.3f}",
+            f"F1 {f1_score(y_train, crossval):.3f}",
+            f"F2 {fbeta_score(y_train, crossval, beta=2):.3f}",
+        )
+else:
+    # Værdierne, søgningen ovenfor fandt 24. nov. 2026, for den endelige model (logistisk regression)
+    logreg = LogisticRegression(C=100, class_weight="balanced", max_iter=1000)
+    logreg.fit(X_train_scaled, y_train)
+    trained_models = {"logreg": logreg}
+    thresholds = {"logreg": 0.4134993956476529}
 
-test_probabilities = model[test_model].predict_proba(X_test_p)[:, 1]
-test_predictions = (
-    test_probabilities >= model_thresholds[test_model]
-).astype(int)
+if RUN_TEST:
+    # Logistisk regression på testdata ved den tunede tærskel
+    test_probabilities = trained_models["logreg"].predict_proba(X_test_scaled)[:, 1]
+    test_predictions = (test_probabilities >= thresholds["logreg"]).astype(int)
 
-test_precision = precision_score(
-    y_test, test_predictions, average="macro", zero_division=0
-)
-test_recall = recall_score(
-    y_test, test_predictions, average="macro", zero_division=0
-)
-test_f1 = f1_score(
-    y_test, test_predictions, average="macro", zero_division=0
-)
-test_f2 = fbeta_score(
-    y_test, test_predictions, beta=2, average="macro", zero_division=0
-)
+    # Precision, recall, F1 og F2 for hver klasse (tabel 5.5). sklearn regner for klassen, der hedder 1,
+    # så det første par er diabetes. For de raske bytter vi 0 og 1 med 1 - y, så de raske hedder 1.
+    for class_name, y_true, y_pred in [("Diabetes", y_test, test_predictions), ("No diabetes", 1 - y_test, 1 - test_predictions)]:
+        print(
+            f"Logistic Regression test, {class_name}:",
+            f"precision {precision_score(y_true, y_pred):.3f}",
+            f"recall {recall_score(y_true, y_pred):.3f}",
+            f"F1 {f1_score(y_true, y_pred):.3f}",
+            f"F2 {fbeta_score(y_true, y_pred, beta=2):.3f}",
+        )
 
-print(f"\n{test_model} test metrics:")
-print("Precision:", test_precision)
-print("Recall:", test_recall)
-print("F1 Score:", test_f1)
-print("F2 Score:", test_f2)
-print(
-    f"\n{test_model} test metrics by class:\n",
-    classification_report(
-        y_test,
-        test_predictions,
-        target_names=["No diabetes", "Diabetes"],
-        zero_division=0,
-    ),
-)
-
-ConfusionMatrixDisplay.from_predictions(
-    y_test,
-    test_predictions,
-    display_labels=["No diabetes", "Diabetes"],
-    cmap="Blues",
-)
-plt.title(f"{test_model} test confusion matrix")
-
-false_positive_rate, true_positive_rate, _ = roc_curve(
-    y_test, test_probabilities
-)
-test_auc = auc(false_positive_rate, true_positive_rate)
-plt.figure(figsize=(9, 7))
-plt.plot(
-    false_positive_rate,
-    true_positive_rate,
-    label=f"{test_model} (AUC = {test_auc:.3f})",
-)
-plt.plot([0, 1], [0, 1], "k--", label="Random classifier")
-plt.xlabel("False positive rate")
-plt.ylabel("True positive rate")
-plt.title(f"{test_model} test ROC curve")
-plt.legend()
-plt.xlim(0, 1)
-plt.ylim(0, 1.05)
-plt.tight_layout()
-plt.show()
+    # Confusion matrix ved den tunede tærskel (figur 5.1) og ROC-kurve (figur 5.2)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+    ConfusionMatrixDisplay.from_predictions(y_test, test_predictions, display_labels=["No diabetes", "Diabetes"], cmap="Blues", ax=axes[0])
+    RocCurveDisplay.from_predictions(y_test, test_probabilities, name="Logistic Regression", plot_chance_level=True, ax=axes[1])
+    fig.suptitle("Logistic Regression, test data")
+    plt.show()
