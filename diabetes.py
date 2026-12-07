@@ -63,7 +63,7 @@ X_test_scaled[cols_to_scale] = scaler.transform(X_test_scaled[cols_to_scale])
 
 # 3 folds med samme andel diabetes i hver (afsnit 4.5.1)
 validation = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
-f2_diabetes = make_scorer(fbeta_score, beta=2)  # F2 for diabetes: en overset diabetiker tæller 4 gange så meget som en falsk alarm
+f2_diabetes = make_scorer(fbeta_score, beta=2)  # F2 for diabetes: en overset diabetiker tæller 2 gange så meget som en falsk alarm
 
 # De tre modeller, før søgningen har valgt deres hyperparametre
 untrained_models = {
