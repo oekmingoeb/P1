@@ -1,11 +1,11 @@
-# forward.py: feature selection for random forest med F2 for diabetes (afsnit 4.3.5).
-# Samme data, split og folds som diabetes.py. Bruger aldrig testdata. Tager ca. 13 min.
+# forward.py: feature selection for logistisk regression med F2 for diabetes (afsnit 4.3.5).
+# Samme data, split og folds som diabetes.py. Bruger aldrig testdata. Tager ca. et halvt minut.
 import time
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_selection import SequentialFeatureSelector
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import fbeta_score, make_scorer
 from sklearn.model_selection import (
     FixedThresholdClassifier,
@@ -39,18 +39,18 @@ X_train_scaled[cols_to_scale] = scaler.fit_transform(X_train_scaled[cols_to_scal
 validation = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
 f2_diabetes = make_scorer(fbeta_score, beta=2)
 
-# Random forest og dens tærskel, som søgningen i diabetes.py fandt dem 24. nov. 2026
-forest = RandomForestClassifier(n_estimators=150, min_samples_leaf=20, max_depth=15, class_weight="balanced", n_jobs=-1, random_state=42)
-rf_threshold = 0.44686716777297847  # rf's "Threshold" fra søgningen i diabetes.py
+# Logistisk regression og dens tærskel, som søgningen i diabetes.py fandt dem 24. nov. 2026
+Logistic_regression = LogisticRegression(C=100, class_weight="balanced", max_iter=1000)
+logreg_threshold = 0.4134993956476529  # logreg's "Threshold" fra søgningen i diabetes.py
 
 start = time.perf_counter()  # til tiden nederst
 
 # Forward selection, én feature ad gangen:
 #   runde 1: prøv hver af de 21 features alene, og behold den, der giver højest F2 på de 3 folds
 #   runde 2: prøv hver af de 20 andre sammen med den første, og behold den bedste
-#   og sådan videre, til der er 5. Skoven bruger hele vejen sin faste tærskel fra diabetes.py
+#   og sådan videre, til der er 5. Modellen bruger hele vejen sin faste tærskel fra diabetes.py
 selector = SequentialFeatureSelector(
-    FixedThresholdClassifier(forest, threshold=rf_threshold),
+    FixedThresholdClassifier(Logistic_regression, threshold=logreg_threshold),
     n_features_to_select=5,
     direction="forward",
     scoring=f2_diabetes,
@@ -66,19 +66,19 @@ print("Valgte features:", list(five_features))
 
 # Test: er 5 features lige så gode som alle 21? Løkken kører to gange: først de 5, så alle 21
 for name, columns in [("5 features", five_features), ("21 features", X_train_scaled.columns)]:
-    # Skoven finder sin egen tærskel igen, fordi færre features giver andre sandsynligheder (afsnit 4.5.4)
-    forest_with_own_threshold = TunedThresholdClassifierCV(forest, cv=validation, scoring=f2_diabetes)
+    # Modellen finder sin egen tærskel igen, fordi færre features giver andre sandsynligheder (afsnit 4.5.4)
+    logistic_regression_with_own_threshold = TunedThresholdClassifierCV(Logistic_regression, cv=validation, scoring=f2_diabetes)
 
     # Træn og mål F2 på de 3 folds med kun disse kolonner, og tag gennemsnittet af de 3 F2-tal
     mean_f2 = cross_val_score(
-        forest_with_own_threshold,
+        logistic_regression_with_own_threshold,
         X_train_scaled[columns],
         y_train,
         cv=validation,
         scoring=f2_diabetes,
     ).mean()
 
-    # Tallet i rapporten (0.599 for 5 features, 0.611 for 21)
+    # Tallet i rapporten (0.604 for 5 features, 0.611 for 21)
     print(f"{name}: CV F2 (diabetes) = {mean_f2:.3f}")
 
 # Samlet tid i minutter

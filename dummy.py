@@ -22,7 +22,7 @@ X_test, y_test = X_test[y_test != 1], y_test[y_test != 1]
 y_train, y_test = y_train.replace(2, 1), y_test.replace(2, 1)
 
 # Dummyen lærer kun, hvilken klasse der er hyppigst i træningsdata, og gætter den for alle
-dummy = DummyClassifier(strategy="most_frequent")
+dummy = DummyClassifier(strategy="constant", constant=1)
 dummy.fit(X_train, y_train)
 dummy_predictions = dummy.predict(X_test)
 
