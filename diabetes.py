@@ -1,5 +1,11 @@
 # diabetes.py: søger hyperparametre og tærskler for kNN, logistisk regression og random forest med F2 for diabetes
 # (afsnit 5.1-5.2) og tester den endelige model (afsnit 5.3). Dummyen ligger i dummy.py, feature selection i forward.py.
+
+# Python version: 3.11.16
+# scikit-learn version: 1.9.0
+# random seed: 42
+
+
 import time
 
 import matplotlib.pyplot as plt
@@ -130,12 +136,14 @@ if RUN_SEARCH:
             f"F1 {f1_score(y_train, crossval):.3f}",
             f"F2 {fbeta_score(y_train, crossval, beta=2):.3f}",
         )
+        
 else:
     # Værdierne, søgningen ovenfor fandt 24. nov. 2026, for den endelige model (logistisk regression)
     logreg = LogisticRegression(C=100, class_weight="balanced", max_iter=1000)
     logreg.fit(X_train_scaled, y_train)
     trained_models = {"logreg": logreg}
     thresholds = {"logreg": 0.4134993956476529}
+    
 
 if RUN_TEST:
     # Logistisk regression på testdata ved den tunede tærskel
