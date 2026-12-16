@@ -30,7 +30,7 @@ RUN_SEARCH = False  # True: søg hyperparametre og tærskler forfra (ca. 28 min)
 RUN_TEST = True  # True: vis testtal og grafer. Testen er kørt 24. nov. 2026 og må ikke bruges til at vælge noget
 
 
-diabetes = pd.read_csv("diabetes_dataset.csv")
+diabetes = pd.read_csv("diabetes_dataset.csv") #læs
 
 X = diabetes.drop(columns=["Diabetes_012"])
 y = diabetes["Diabetes_012"]
@@ -121,6 +121,9 @@ if RUN_SEARCH:
         # Krydsvaliderede forudsigelser fra den bedste kombination (tabel 5.4)
         crossval = cross_val_predict(best, X_train_scaled, y_train, cv=validation, n_jobs=-1)
 
+
+
+        #Print search results
         print(f"\n{model_name}: {search.best_params_}")
         print(f"CV F2 (diabetes) = {search.best_score_:.3f}, time {seconds:.0f} s")  # tabel 5.1-5.3
         print("Threshold:", best.best_threshold_)  # alle decimaler, så den kan skrives ind i else-grenen nedenfor
@@ -144,6 +147,9 @@ if RUN_TEST:
 
     # Precision, recall, F1 og F2 for hver klasse (tabel 5.5). sklearn regner for klassen, der hedder 1,
     # så det første par er diabetes. For de raske bytter vi 0 og 1 med 1 - y, så de raske hedder 1.
+    
+    
+    #Print Test results
     for class_name, y_true, y_pred in [("Diabetes", y_test, test_predictions), ("No diabetes", 1 - y_test, 1 - test_predictions)]:
         print(
             f"Logistic Regression test, {class_name}:",
