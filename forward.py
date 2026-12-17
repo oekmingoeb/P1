@@ -69,17 +69,17 @@ for name, columns in [("5 features", five_features), ("21 features", X_train_sca
     # Modellen finder sin egen tærskel igen, fordi færre features giver andre sandsynligheder (afsnit 4.5.4)
     logistic_regression_with_own_threshold = TunedThresholdClassifierCV(Logistic_regression, cv=validation, scoring=f2_diabetes)
 
-    # Træn og mål F2 på de 3 folds med kun disse kolonner, og tag gennemsnittet af de 3 F2-tal
-    mean_f2 = cross_val_score(
+    # Træn og mål F2 på de 3 folds med kun disse kolonner. Det giver 3 F2-tal, ét pr. fold
+    fold_f2 = cross_val_score(
         logistic_regression_with_own_threshold,
         X_train_scaled[columns],
         y_train,
         cv=validation,
         scoring=f2_diabetes,
-    ).mean()
+    )
 
-    # Tallet i rapporten (0.604 for 5 features, 0.611 for 21)
-    print(f"{name}: CV F2 (diabetes) = {mean_f2:.3f}")
+    # Tallet i rapporten er gennemsnittet af de 3 (0.604 for 5 features, 0.611 for 21). De 3 fold-tal skrives efter
+    print(f"{name}: CV F2 (diabetes) = {fold_f2.mean():.3f}, folds:", ", ".join(f"{f2:.4f}" for f2 in fold_f2))
 
 # Samlet tid i minutter
 print(f"Færdig på {(time.perf_counter() - start) / 60:.1f} min")

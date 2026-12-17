@@ -1,3 +1,5 @@
+from tkinter import TRUE
+
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import gaussian_kde
@@ -27,6 +29,10 @@ if not duplicate_counts.empty:
 	print("Unique duplicate with the most occurrences:")
 	print(duplicate_counts.head(1).rename("occurrences").reset_index())
 #remove duplicates
+
+without_dupes = TRUE
+
+if without_dupes:
 diabetes = diabetes.drop_duplicates()
 
 # Compare feature distributions, applying log1p only to non-binary features.
